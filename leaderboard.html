@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>團隊積分排行榜</title> <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #f7f7f7; }
+        .card { box-shadow: 0 10px 15px rgba(0, 0, 0, 0.1); }
+    </style>
+</head>
+<body class="p-8">
+    <div class="max-w-4xl mx-auto">
+        
+        <header class="flex justify-between items-center mb-8">
+            <h1 class="text-4xl font-bold text-gray-800">團隊積分排行榜</h1> <div class="space-x-4">
+                <a href="/projects" class="text-indigo-600 hover:text-indigo-800 font-semibold py-2 px-4 rounded-lg transition duration-150">
+                    &larr; 返回專案列表
+                </a>
+                <button onclick="logout()" class="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg transition duration-150">
+                    登出
+                </button>
+            </div>
+        </header>
+
+        <main class="card bg-white rounded-xl p-6 mb-8">
+            <p id="loadingStatus" class="text-gray-600 mb-4">正在載入排行榜...</p>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">排名</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">姓名 (Username)</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">團隊</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">角色</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">總積分</th>
+                        </tr>
+                    </thead>
+                    <tbody id="leaderboard-body" class="bg-white divide-y divide-gray-200">
+                        </tbody>
+                </table>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const token = localStorage.getItem('authToken');
+        const role = localStorage.getItem('role');
+        const leaderboardBody = document.getElementById('leaderboard-body');
+        const loadingStatus = document.getElementById('loadingStatus');
+
+        function logout() {
+            localStorage.removeItem('authToken');
+            localStorage.removeItem('role');
+            window.location.href = '/';
+        }
+
+        if (!token) {
+            logout();
+        }
+
+        async function fetchWithAuth(url, options = {}) {
+            const headers = { ...options.headers, 'Authorization': `Bearer ${token}` };
+            if (options.body && !(options.body instanceof FormData)) {
+                headers['Content-Type'] = 'application/json';
+            }
+            const response = await fetch(url, { ...options, headers });
+            if (response.status === 401 || response.status === 403) {
+                logout(); 
+                throw new Error('Unauthorized/Forbidden');
+            }
+            return response;
+        }
+
+        function getRoleClass(role) {
+            if (role === 'TeamManager') { return "bg-blue-100 text-blue-800"; }
+            if (role === 'Admin') { return "bg-indigo-100 text-indigo-800"; }
+            return "bg-green-100 text-green-800"; // User
+        }
+
+        async function loadLeaderboard() {
+            try {
+                // *** API 保持不變，但後端邏輯已修改 ***
+                const response = await fetchWithAuth('/api/points/leaderboard');
+                if (!response.ok) {
+                    throw new Error('無法載入排行榜');
+                }
+                const users = await response.json();
+
+                if (!users || users.length === 0) {
+                    loadingStatus.textContent = '您的團隊目前沒有使用者。';
+                    return;
+                }
+                
+                loadingStatus.style.display = 'none';
+                leaderboardBody.innerHTML = '';
+
+                users.forEach((user, index) => {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${index + 1}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                            ${user.name} (${user.username})
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${user.team}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm">
+                            <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${getRoleClass(user.role)}">
+                                ${user.role}
+                            </span>
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-bold text-indigo-600">${user.total_points}</td>
+                    `;
+                    leaderboardBody.appendChild(tr);
+                });
+
+            } catch (error) {
+                loadingStatus.textContent = `錯誤: ${error.message}`;
+                loadingStatus.classList.add('text-red-600');
+            }
+        }
+
+        window.onload = loadLeaderboard;
+    </script>
+</body>
+</html>

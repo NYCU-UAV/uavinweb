@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>選擇專案</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #f7f7f7; }
+        .project-card:hover { transform: translateY(-5px); box-shadow: 0 10px 15px rgba(0, 0, 0, 0.1); }
+        .project-card { transition: all 0.3s; }
+    </style>
+</head>
+<body class="p-8">
+    <div class="max-w-6xl mx-auto">
+        <header class="flex justify-between items-center mb-8 relative">
+            <div>
+                <h1 class="text-4xl font-bold text-gray-800">專案列表</h1>
+                <nav id="navigation-links" class="mt-2 space-x-4"></nav>
+            </div>
+            <button onclick="logout()" class="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg transition duration-150">
+                登出
+            </button>
+        </header>
+
+        <div class="mb-8 p-6 bg-white rounded-xl shadow-md border border-gray-200">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">新增專案</h2>
+            <form id="createProjectForm" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <input type="text" id="newProjectName" placeholder="新專案名稱" required 
+                       class="p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+                
+                <input type="text" id="newProjectSubsystem" placeholder="所屬子系統 (例如: Core-Infra)" required 
+                       class="p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+
+                <input type="text" id="newProjectTeam" placeholder="所屬團隊 (例如: RD-A)" required 
+                       class="p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+            </form>
+             <button type="submit" form="createProjectForm"
+                    class="mt-4 w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-lg transition duration-150">
+                建立專案
+            </button>
+            <p id="createError" class="text-sm text-red-600 mt-2 h-5"></p>
+        </div>
+
+        <div id="loading" class="text-center text-lg text-gray-600">正在載入專案...</div>
+        <div id="projectList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+    </div>
+
+    <script>
+        const token = localStorage.getItem('authToken');
+        const role = localStorage.getItem('role'); 
+        const projectList = document.getElementById('projectList');
+        const loading = document.getElementById('loading');
+        
+        const createProjectForm = document.getElementById('createProjectForm');
+        const createError = document.getElementById('createError');
+        const newProjectNameInput = document.getElementById('newProjectName');
+        const newProjectSubsystemInput = document.getElementById('newProjectSubsystem');
+        const newProjectTeamInput = document.getElementById('newProjectTeam'); 
+
+        function logout() { localStorage.removeItem('authToken'); localStorage.removeItem('role'); window.location.href = '/'; }
+        if (!token) { logout(); }
+        async function fetchWithAuth(url, options = {}) {
+            const headers = { ...options.headers, 'Authorization': `Bearer ${token}` };
+            if (options.body && !(options.body instanceof FormData)) { headers['Content-Type'] = 'application/json'; }
+            const response = await fetch(url, { ...options, headers });
+            if (response.status === 401 || response.status === 403) { logout(); throw new Error('Unauthorized/Forbidden'); }
+            return response;
+        }
+
+        async function loadProjects() {
+            try {
+                projectList.innerHTML = ''; 
+                loading.style.display = 'block';
+                const response = await fetchWithAuth('/api/projects');
+                if (!response.ok) { throw new Error('無法載入專案'); }
+                const projects = await response.json(); 
+                loading.style.display = 'none';
+                if (projects.length === 0) {
+                    projectList.innerHTML = '<p class="text-gray-500 col-span-full text-center">目前沒有任何專案。</p>';
+                    return;
+                }
+                const currentUsername = localStorage.getItem('authToken');
+                const roleStatus = localStorage.getItem('role'); 
+                
+                projects.forEach(project => {
+                    const targetUrl = `project_dashboard.html?project_id=${project.id}`; 
+                    const card = document.createElement('a');
+                    card.href = targetUrl; 
+                    card.className = 'project-card bg-white p-6 rounded-xl shadow-md border border-gray-200 transition-all duration-300 block relative';
+                    
+                    const canDelete = project.owner_username === currentUsername || roleStatus === 'Admin';
+
+                    card.innerHTML = `
+                        ${canDelete ? `
+                        <button 
+                            onclick="deleteProject(event, '${project.id}', '${project.name}')" 
+                            class="absolute top-3 right-3 p-1.5 rounded-full text-gray-400 hover:bg-red-100 hover:text-red-600 transition-colors z-10"
+                            title="刪除專案">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                        </button>` : ''}
+                        
+                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">${project.team}</span>
+                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 ml-1">${project.subsystem}</span>
+                        
+                        <h2 class="text-2xl font-bold text-indigo-700 mt-2 mb-2">${project.name}</h2>
+                        
+                        <div class="flex items-center justify-between mt-3 pt-3 border-t border-gray-100">
+                            <p class="text-sm text-gray-500">擁有者: ${project.owner_username}</p>
+                        </div>
+                    `;
+                    projectList.appendChild(card);
+                });
+            } catch (error) {
+                loading.textContent = `錯誤: ${error.message}`;
+            }
+        }
+
+        createProjectForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            createError.textContent = '';
+            const name = newProjectNameInput.value;
+            const subsystem = newProjectSubsystemInput.value;
+            const team = newProjectTeamInput.value; 
+            
+            if (!name || !subsystem || !team) { 
+                createError.textContent = '請填寫所有欄位。';
+                return;
+            }
+            try {
+                const response = await fetchWithAuth('/api/projects', {
+                    method: 'POST',
+                    body: JSON.stringify({ name, subsystem, team })
+                });
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.error || '建立失敗');
+                }
+                newProjectNameInput.value = '';
+                newProjectSubsystemInput.value = '';
+                newProjectTeamInput.value = ''; 
+                await loadProjects(); 
+            } catch (error) {
+                createError.textContent = `錯誤: ${error.message}`;
+            }
+        });
+
+        async function deleteProject(event, id, name) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!window.confirm(`您確定要永久刪除專案 "${name}" 嗎？`)) { return; }
+            try {
+                const response = await fetchWithAuth(`/api/projects/${id}`, { method: 'DELETE' });
+                if (!response.ok) {
+                    const errData = await response.json();
+                    throw new Error(errData.error || '刪除失敗');
+                }
+                await loadProjects();
+            } catch (error) {
+                alert(`刪除失敗: ${error.message}`);
+            }
+        }
+
+        window.onload = () => {
+            const navContainer = document.getElementById('navigation-links');
+
+            // *** 新增：所有人都能看歷史紀錄 ***
+            navContainer.innerHTML += `<a href="/points-log" class="text-green-600 hover:text-green-800 font-semibold">
+                &rarr; 積分歷史紀錄
+            </a>`;
+
+            // *** 所有人都能看 (自己的) 團隊排行榜 ***
+            navContainer.innerHTML += `<a href="/leaderboard" class="text-indigo-600 hover:text-indigo-800 font-semibold">
+                &rarr; 團隊積分榜
+            </a>`;
+
+            if (role === 'TeamManager' || role === 'Admin') {
+                 navContainer.innerHTML += `<a href="/team-management" class="text-blue-600 hover:text-blue-800 font-semibold">
+                    &rarr; 團隊積分管理
+                </a>`;
+            }
+
+            if (role === 'Admin') {
+                navContainer.innerHTML += `<a href="/admin" class="text-gray-600 hover:text-gray-800 font-semibold">
+                    &rarr; 系統後台
+                </a>`;
+            }
+            loadProjects();
+        };
+    </script>
+</body>
+</html>

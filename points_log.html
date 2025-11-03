@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>積分歷史紀錄</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #f7f7f7; }
+        .card { box-shadow: 0 10px 15px rgba(0, 0, 0, 0.1); }
+    </style>
+</head>
+<body class="p-8">
+    <div class="max-w-6xl mx-auto">
+        
+        <header class="flex justify-between items-center mb-8">
+            <h1 class="text-4xl font-bold text-gray-800">積分歷史紀錄</h1>
+            <div class="space-x-4">
+                <a href="/projects" class="text-indigo-600 hover:text-indigo-800 font-semibold py-2 px-4 rounded-lg transition duration-150">
+                    &larr; 返回專案列表
+                </a>
+                <button onclick="logout()" class="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg transition duration-150">
+                    登出
+                </button>
+            </div>
+        </header>
+
+        <main class="card bg-white rounded-xl p-6 mb-8">
+            <p id="loadingStatus" class="text-gray-600 mb-4">正在載入日誌...</p>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">時間戳</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">調整人</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">對象</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">數量</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">理由</th>
+                        </tr>
+                    </thead>
+                    <tbody id="log-body" class="bg-white divide-y divide-gray-200">
+                        </tbody>
+                </table>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const token = localStorage.getItem('authToken');
+        const logBody = document.getElementById('log-body');
+        const loadingStatus = document.getElementById('loadingStatus');
+
+        function logout() {
+            localStorage.removeItem('authToken');
+            localStorage.removeItem('role');
+            window.location.href = '/';
+        }
+
+        if (!token) {
+            logout();
+        }
+
+        async function fetchWithAuth(url, options = {}) {
+            const headers = { ...options.headers, 'Authorization': `Bearer ${token}` };
+            if (options.body && !(options.body instanceof FormData)) {
+                headers['Content-Type'] = 'application/json';
+            }
+            const response = await fetch(url, { ...options, headers });
+            if (response.status === 401 || response.status === 403) {
+                logout(); 
+                throw new Error('Unauthorized/Forbidden');
+            }
+            return response;
+        }
+
+        function formatTimestamp(ts) {
+            // 將 ISO 8601 字串轉為 Date 物件
+            const date = new Date(ts);
+            // 格式化為本地時間字串 (例如：2025/11/3 18:30:00)
+            return date.toLocaleString(); 
+        }
+
+        async function loadLog() {
+            try {
+                const response = await fetchWithAuth('/api/points/log');
+                if (!response.ok) {
+                    throw new Error('無法載入日誌');
+                }
+                const logs = await response.json();
+
+                if (!logs || logs.length === 0) {
+                    loadingStatus.textContent = '目前沒有積分調整紀錄。';
+                    return;
+                }
+                
+                loadingStatus.style.display = 'none';
+                logBody.innerHTML = '';
+
+                logs.forEach((log) => {
+                    const tr = document.createElement('tr');
+                    const amountClass = log.amount >= 0 ? 'text-green-600' : 'text-red-600';
+                    const amountSign = log.amount >= 0 ? '+' : '';
+
+                    tr.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${formatTimestamp(log.timestamp)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${log.adjuster_username}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                            ${log.recipient_name} (${log.recipient_username})
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm font-bold ${amountClass}">
+                            ${amountSign}${log.amount}
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${log.reason}</td>
+                    `;
+                    logBody.appendChild(tr);
+                });
+
+            } catch (error) {
+                loadingStatus.textContent = `錯誤: ${error.message}`;
+                loadingStatus.classList.add('text-red-600');
+            }
+        }
+
+        window.onload = loadLog;
+    </script>
+</body>
+</html>

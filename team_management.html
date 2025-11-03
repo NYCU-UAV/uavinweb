@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>團隊積分管理</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #f7f7f7; }
+        .card { box-shadow: 0 10px 15px rgba(0, 0, 0, 0.1); }
+    </style>
+</head>
+<body class="p-8">
+    <div class="max-w-6xl mx-auto">
+        
+        <header class="flex justify-between items-center mb-8">
+            <h1 class="text-4xl font-bold text-gray-800">團隊積分管理</h1>
+            <div class="space-x-4">
+                <a href="/projects" class="text-indigo-600 hover:text-indigo-800 font-semibold py-2 px-4 rounded-lg transition duration-150">
+                    &larr; 返回專案列表
+                </a>
+                <button onclick="logout()" class="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg transition duration-150">
+                    登出
+                </button>
+            </div>
+        </header>
+
+        <section id="permissionError" class="card bg-red-100 border-red-500 border p-6 rounded-xl text-red-800 text-center hidden">
+            <h2 class="text-2xl font-bold">權限不足</h2>
+            <p class="mt-2">您必須是 <strong>TeamManager</strong> 或 <strong>Admin</strong> 才能存取此頁面。</p>
+        </section>
+
+        <section id="managementTools" class="hidden">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <div class="card bg-white rounded-xl p-6 md:col-span-1">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-4">調整積分</h2>
+                    <form id="adjustPointsForm">
+                        <div class="mb-4">
+                            <label for="teamMemberSelect" class="block text-sm font-medium text-gray-700">選擇成員</label>
+                            <select id="teamMemberSelect" required class="mt-1 p-3 block w-full border border-gray-300 rounded-md bg-white">
+                                <option value="">-- 載入中 --</option>
+                            </select>
+                        </div>
+                        <div class="mb-4">
+                            <label for="pointsAmount" class="block text-sm font-medium text-gray-700">調整數量 (可為負)</label>
+                            <input type="number" id="pointsAmount" value="10" required class="mt-1 p-3 block w-full border border-gray-300 rounded-md">
+                        </div>
+                         <div class="mb-6">
+                            <label for="pointsReason" class="block text-sm font-medium text-gray-700">理由</label>
+                            <input type="text" id="pointsReason" placeholder="例如：完成[XXX]任務" required class="mt-1 p-3 block w-full border border-gray-300 rounded-md">
+                        </div>
+                        <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-lg transition duration-150">
+                            確認調整
+                        </button>
+                        <p id="adjustError" class="text-sm text-red-600 mt-2 h-5"></p>
+                    </form>
+                </div>
+
+                <div class="card bg-white rounded-xl p-6 md:col-span-2">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-4">我的團隊成員</h2>
+                    <p id="teamLoadingStatus" class="text-gray-600 mb-4">正在載入團隊成員...</p>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">姓名 (Username)</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">角色</th>
+                                    <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">總積分</th>
+                                </tr>
+                            </thead>
+                            <tbody id="team-member-body" class="bg-white divide-y divide-gray-200">
+                                </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </div>
+
+    <script>
+        const token = localStorage.getItem('authToken');
+        const role = localStorage.getItem('role');
+        
+        const permissionError = document.getElementById('permissionError');
+        const managementTools = document.getElementById('managementTools');
+        const teamMemberBody = document.getElementById('team-member-body');
+        const teamMemberSelect = document.getElementById('teamMemberSelect');
+        const teamLoadingStatus = document.getElementById('teamLoadingStatus');
+        const adjustPointsForm = document.getElementById('adjustPointsForm');
+        const adjustError = document.getElementById('adjustError');
+
+        let teamMembers = []; // 儲存團隊成員資料
+
+        function logout() {
+            localStorage.removeItem('authToken');
+            localStorage.removeItem('role');
+            window.location.href = '/';
+        }
+
+        if (!token) {
+            logout();
+        }
+
+        async function fetchWithAuth(url, options = {}) {
+            const headers = { ...options.headers, 'Authorization': `Bearer ${token}` };
+            if (options.body && !(options.body instanceof FormData)) {
+                headers['Content-Type'] = 'application/json';
+            }
+            const response = await fetch(url, { ...options, headers });
+            if (response.status === 401 || response.status === 403) {
+                // 如果是 403 (Forbidden)，也可能是因為權限不足
+                if (response.status === 403) {
+                    showPermissionError();
+                } else {
+                    logout();
+                }
+                throw new Error('Unauthorized/Forbidden');
+            }
+            return response;
+        }
+
+        function showPermissionError() {
+            permissionError.classList.remove('hidden');
+            managementTools.classList.add('hidden');
+        }
+
+        function getRoleClass(role) {
+            if (role === 'TeamManager') { return "bg-blue-100 text-blue-800"; }
+            if (role === 'Admin') { return "bg-indigo-100 text-indigo-800"; }
+            return "bg-green-100 text-green-800"; // User
+        }
+
+        async function loadTeamMembers() {
+            try {
+                const users = await fetchWithAuth('/api/team/users');
+                teamMembers = await users.json();
+
+                if (!teamMembers || teamMembers.length === 0) {
+                    teamLoadingStatus.textContent = '您的團隊目前沒有成員。';
+                    return;
+                }
+                
+                teamLoadingStatus.style.display = 'none';
+                teamMemberBody.innerHTML = '';
+                teamMemberSelect.innerHTML = '<option value="">-- 選擇一位成員 --</option>';
+
+                teamMembers.forEach(user => {
+                    // 1. 填入表格
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                            ${user.name} (${user.username})
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm">
+                            <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${getRoleClass(user.role)}">
+                                ${user.role}
+                            </span>
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-bold text-indigo-600">${user.total_points}</td>
+                    `;
+                    teamMemberBody.appendChild(tr);
+
+                    // 2. 填入下拉選單
+                    const opt = document.createElement('option');
+                    opt.value = user.id; // 儲存使用者 ID (字串)
+                    opt.textContent = `${user.name} (${user.username})`;
+                    teamMemberSelect.appendChild(opt);
+                });
+
+            } catch (error) {
+                // 如果 fetchWithAuth 拋出錯誤 (例如 403)，這裡會捕捉到
+                if (!permissionError.classList.contains('hidden')) {
+                    // 錯誤已由 fetchWithAuth 處理
+                } else {
+                    teamLoadingStatus.textContent = `錯誤: ${error.message}`;
+                    teamLoadingStatus.classList.add('text-red-600');
+                }
+            }
+        }
+
+        adjustPointsForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            adjustError.textContent = '';
+
+            const userId = teamMemberSelect.value;
+            const amount = parseInt(document.getElementById('pointsAmount').value, 10);
+            const reason = document.getElementById('pointsReason').value;
+
+            if (!userId) {
+                adjustError.textContent = '請選擇一位成員。';
+                return;
+            }
+            if (isNaN(amount)) {
+                adjustError.textContent = '請輸入有效的數字。';
+                return;
+            }
+             if (!reason) {
+                adjustError.textContent = '請輸入理由。';
+                return;
+            }
+
+            try {
+                const response = await fetchWithAuth('/api/team/points/adjust', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        user_id: userId, // user_id 是字串
+                        amount: amount,
+                        reason: reason
+                    })
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json();
+                    throw new Error(errData.error || '調整失敗');
+                }
+                
+                // 成功
+                alert(`成功調整積分！`);
+                adjustPointsForm.reset();
+                document.getElementById('pointsAmount').value = "10";
+                await loadTeamMembers(); // 重新載入列表
+
+            } catch (error) {
+                adjustError.textContent = `錯誤: ${error.message}`;
+            }
+        });
+
+        window.onload = () => {
+            // 頁面載入時檢查權限
+            if (role === 'TeamManager' || role === 'Admin') {
+                managementTools.classList.remove('hidden');
+                loadTeamMembers();
+            } else {
+                showPermissionError();
+            }
+        };
+    </script>
+</body>
+</html>

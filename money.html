@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>收支管理</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #f7f7f7; }
+        .card { box-shadow: 0 10px 15px rgba(0, 0, 0, 0.1); }
+    </style>
+</head>
+<body class="p-8">
+    <div class="max-w-7xl mx-auto">
+        <header class="flex justify-between items-center mb-8">
+            <h1 id="toolTitle" class="text-4xl font-bold text-gray-800">收支表</h1>
+            <a id="backLink" href="/projects" class="text-indigo-600 hover:text-indigo-800 font-semibold py-2 px-4 rounded-lg transition duration-150">
+                &larr; 返回專案儀表板
+            </a>
+        </header>
+
+        <section class="card bg-white rounded-xl p-6 mb-8">
+            <h2 class="text-2xl font-bold text-gray-800 mb-6">新增項目</h2>
+            <form id="moneyForm" onsubmit="event.preventDefault(); addItem();">
+                <div class="grid grid-cols-1 md:grid-cols-6 gap-6">
+                    <div class="md:col-span-2">
+                        <label for="itemName" class="block text-sm font-medium text-gray-700">項目</label>
+                        <input type="text" id="itemName" placeholder="例如：伺服器租賃" required class="mt-1 p-3 block w-full border border-gray-300 rounded-md">
+                    </div>
+                    <div>
+                        <label for="itemPurpose" class="block text-sm font-medium text-gray-700">用途</label>
+                        <input type="text" id="itemPurpose" placeholder="例如：研發" required class="mt-1 p-3 block w-full border border-gray-300 rounded-md">
+                    </div>
+                    
+                    <div>
+                        <label for="itemPayFor" class="block text-sm font-medium text-gray-700">代墊人</label>
+                        <input type="text" id="itemPayFor" placeholder="例如：王小明" required class="mt-1 p-3 block w-full border border-gray-300 rounded-md">
+                    </div>
+
+                    <div>
+                        <label for="itemPrice" class="block text-sm font-medium text-gray-700">單價</label>
+                        <input type="number" id="itemPrice" value="0" min="0" step="0.01" required class="mt-1 p-3 block w-full border border-gray-300 rounded-md">
+                    </div>
+                    <div>
+                        <label for="itemQuantity" class="block text-sm font-medium text-gray-700">數量</label>
+                        <input type="number" id="itemQuantity" value="1" min="1" required class="mt-1 p-3 block w-full border border-gray-300 rounded-md">
+                    </div>
+                </div>
+
+                <div class="mt-6">
+                    <div class="flex items-center">
+                        <input id="isReimbursed" name="isReimbursed" type="checkbox" class="h-4 w-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500">
+                        <label for="isReimbursed" class="ml-3 block text-sm font-medium text-gray-700">
+                            是否已還款？ (勾選表示已還款)
+                        </label>
+                    </div>
+                </div>
+                
+                <p id="createError" class="text-sm text-red-600 mt-4 h-5"></p>
+                <button type="submit" class="mt-6 w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-lg transition duration-150 text-base">
+                    新增項目
+                </button>
+            </form>
+        </section>
+
+        <main class="card bg-white rounded-xl p-6">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-2xl font-bold text-gray-800">支出明細</h2>
+                <h2 class="text-2xl font-bold text-red-600">
+                    總花費: $<span id="totalSpending">0</span>
+                </h2>
+            </div>
+            
+            <p id="loadingItems" class="text-gray-600">正在載入項目...</p>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">編號</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">項目</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">用途</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">代墊人</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">單價</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">數量</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">總價</th>
+                            <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">是否還款</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="moneyTableBody" class="bg-white divide-y divide-gray-200">
+                        </tbody>
+                </table>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // --- Data Array ---
+        let items = [];
+
+        // --- DOM Elements ---
+        const moneyTableBody = document.getElementById('moneyTableBody');
+        const totalSpendingEl = document.getElementById('totalSpending');
+        const moneyForm = document.getElementById('moneyForm');
+        const loadingItems = document.getElementById('loadingItems');
+        const createError = document.getElementById('createError');
+        const backLink = document.getElementById('backLink');
+
+        // --- Auth & URL ---
+        const token = localStorage.getItem('authToken');
+        const urlParams = new URLSearchParams(window.location.search);
+        const currentProjectId = urlParams.get('project_id');
+        const currentToolId = urlParams.get('tool_id');
+
+        function logout() {
+            localStorage.removeItem('authToken');
+            localStorage.removeItem('role'); 
+            window.location.href = '/';
+        }
+
+        if (!token || !currentToolId || !currentProjectId) {
+            alert('無效的存取。');
+            window.location.href = '/projects';
+        }
+
+        // 設定返回按鈕
+        backLink.href = `/project_dashboard.html?project_id=${currentProjectId}`;
+
+        async function fetchWithAuth(url, options = {}) {
+            const headers = { ...options.headers, 'Authorization': `Bearer ${token}` };
+            if (options.body && !(options.body instanceof FormData)) {
+                headers['Content-Type'] = 'application/json';
+            }
+            const response = await fetch(url, { ...options, headers });
+            if (response.status === 401 || response.status === 403) {
+                logout();
+                throw new Error('Unauthorized/Forbidden');
+            }
+            return response;
+        }
+
+
+        // --- 1. 核心功能：渲染 ---
+
+        // 渲染表格
+        function renderTable() {
+            moneyTableBody.innerHTML = '';
+            let totalSpending = 0;
+
+            if (items.length === 0) {
+                loadingItems.textContent = '目前沒有收支項目。';
+                moneyTableBody.innerHTML = `<tr><td colspan="9" class="px-6 py-4 text-center text-gray-500"></td></tr>`;
+                totalSpendingEl.textContent = '0';
+                return;
+            }
+
+            loadingItems.style.display = 'none';
+
+            items.forEach((item, index) => {
+                const itemTotal = (item.item_price * item.item_quantity);
+                totalSpending += itemTotal;
+
+                // *** 修改：使用 item.is_reimbursed (配合 Go struct) ***
+                const repaidDisplay = `
+                    <input 
+                        type="checkbox" 
+                        class="h-5 w-5 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500 mx-auto" 
+                        ${item.is_reimbursed ? 'checked' : ''} 
+                        onclick="toggleRepaidStatus('${item.id}', this.checked)"
+                    >
+                `;
+
+                const tr = document.createElement('tr');
+                
+                tr.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${index + 1}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.item_name}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.item_purpose}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.pay_for || 'N/A'}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">$${item.item_price.toLocaleString()}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.item_quantity.toLocaleString()}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 font-medium">$${itemTotal.toLocaleString()}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">${repaidDisplay}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                        <button onclick="deleteItem('${item.id}', '${item.item_name}')" class="text-red-600 hover:text-red-900">刪除</button>
+                    </td>
+                `;
+                moneyTableBody.appendChild(tr);
+            });
+
+            // 更新總花費
+            totalSpendingEl.textContent = totalSpending.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        // --- 2. 資料操作 (API) ---
+
+        // 載入資料
+        async function loadItems() {
+            try {
+                loadingItems.textContent = '正在載入項目...';
+                const response = await fetchWithAuth(`/api/tools/${currentToolId}/money-items`);
+                if (!response.ok) { throw new Error('無法載入收支項目'); }
+                items = await response.json();
+                renderTable();
+            } catch (error) {
+                loadingItems.textContent = `錯誤: ${error.message}`;
+                loadingItems.classList.add('text-red-500');
+            }
+        }
+
+        // 新增項目
+        window.addItem = async function() {
+            createError.textContent = '';
+            
+            // *** 修改：讀取新欄位的值 (pay_for, is_reimbursed) ***
+            const name = document.getElementById('itemName').value;
+            const purpose = document.getElementById('itemPurpose').value;
+            const payFor = document.getElementById('itemPayFor').value; // 修改
+            const price = parseFloat(document.getElementById('itemPrice').value) || 0;
+            const quantity = parseInt(document.getElementById('itemQuantity').value) || 0;
+            const isReimbursed = document.getElementById('isReimbursed').checked; // 修改
+
+            if (!name || !purpose || !payFor) { // 修改
+                createError.textContent = "「項目」、「用途」和「代墊人」為必填項。";
+                return;
+            }
+            if (price < 0 || quantity <= 0) {
+                createError.textContent = "「單價」或「數量」必須是有效的正數。";
+                return;
+            }
+
+            // *** 修改：建立包含新資料的物件 (pay_for, is_reimbursed) ***
+            const newItem = { 
+                item_name: name, 
+                item_purpose: purpose, 
+                pay_for: payFor, // 修改
+                item_price: price, 
+                item_quantity: quantity,
+                is_reimbursed: isReimbursed // 修改
+            };
+
+            try {
+                const response = await fetchWithAuth(`/api/tools/${currentToolId}/money-items`, {
+                    method: 'POST',
+                    body: JSON.stringify(newItem)
+                });
+                if (!response.ok) {
+                    const errData = await response.json();
+                    throw new Error(errData.error || '建立失敗');
+                }
+                
+                await loadItems(); // 重新載入表格
+                
+                // 清空表單
+                moneyForm.reset();
+                document.getElementById('itemPrice').value = 0;
+                document.getElementById('itemQuantity').value = 1;
+                document.getElementById('isReimbursed').checked = false; // 修改
+
+            } catch (error) {
+                createError.textContent = `錯誤: ${error.message}`;
+            }
+        }
+
+        // *** 修改：更新還款狀態 (配合 Go 路由和 Struct) ***
+        window.toggleRepaidStatus = async function(dbId, newStatus) {
+            try {
+                // *** 修正：URL 應為 /api/money-items/${dbId} ***
+                const response = await fetchWithAuth(`/api/money-items/${dbId}`, {
+                    method: 'PUT', // *** 修正：方法應為 PUT (配合您的 Go 路由) ***
+                    // *** 修正：JSON 欄位應為 is_reimbursed (配合您的 Go struct) ***
+                    body: JSON.stringify({ is_reimbursed: newStatus })
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json();
+                    throw new Error(errData.error || '更新失敗');
+                }
+                
+                // 更新成功後，短暫重新載入以同步狀態
+                await loadItems(); 
+
+            } catch (error) {
+                alert(`更新失敗: ${error.message}`);
+                // 失敗時也重新載入，還原為資料庫的真實狀態
+                await loadItems(); 
+            }
+        }
+
+
+        // 刪除項目
+        window.deleteItem = async function(dbId, itemName) {
+            if (confirm(`您確定要刪除項目 "${itemName}" 嗎？`)) {
+                try {
+                    const response = await fetchWithAuth(`/api/money-items/${dbId}`, {
+                        method: 'DELETE'
+                    });
+                    if (!response.ok) {
+                        const errData = await response.json();
+                        throw new Error(errData.error || '刪除失敗');
+                    }
+                    await loadItems(); // 重新載入
+                } catch (error) {
+                    alert(`刪除失敗: ${error.message}`);
+                }
+            }
+        }
+
+        // --- 頁面啟動 ---
+        window.onload = () => {
+            loadItems();
+        };
+    </script>
+</body>
+</html>
